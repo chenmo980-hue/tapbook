@@ -21,7 +21,7 @@ class ToolError(RuntimeError):
 
 def run_tool(command: list[str], *, timeout: int = 120) -> subprocess.CompletedProcess[str]:
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+        result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
     except FileNotFoundError as exc:
         raise ToolError(f"required tool not found: {command[0]}") from exc
     except subprocess.TimeoutExpired as exc:
@@ -116,7 +116,7 @@ def parse_page_count(pdfinfo: str) -> int:
     return count
 
 
-def render(input_pdf: Path, output_dir: Path, dpi: int = 150, ocr_lang: str = "eng") -> dict:
+def render(input_pdf: Path, output_dir: Path, dpi: int = 150, ocr_lang: str = "eng", jpeg_quality: int = 92) -> dict:
     input_pdf = input_pdf.expanduser().resolve()
     output_dir = output_dir.expanduser().resolve()
     if not input_pdf.is_file():
@@ -125,6 +125,8 @@ def render(input_pdf: Path, output_dir: Path, dpi: int = 150, ocr_lang: str = "e
         raise ToolError("input file must have a .pdf extension")
     if dpi < 36 or dpi > 600:
         raise ToolError("DPI must be between 36 and 600")
+    if jpeg_quality < 60 or jpeg_quality > 100:
+        raise ToolError("JPEG quality must be between 60 and 100")
 
     required = ["pdfinfo", "pdftoppm", "pdftotext", "tesseract"]
     missing = [tool for tool in required if not shutil.which(tool)]
@@ -148,7 +150,7 @@ def render(input_pdf: Path, output_dir: Path, dpi: int = 150, ocr_lang: str = "e
         image_path = prefix.with_suffix(".jpg")
         run_tool([
             "pdftoppm", "-f", str(page_number), "-l", str(page_number), "-singlefile",
-            "-jpeg", "-jpegopt", "quality=92", "-r", str(dpi), str(input_pdf), str(prefix),
+            "-jpeg", "-jpegopt", f"quality={jpeg_quality}", "-r", str(dpi), str(input_pdf), str(prefix),
         ], timeout=180)
         if not image_path.is_file() or image_path.stat().st_size == 0:
             raise ToolError(f"pdftoppm did not create page {page_number}")
@@ -183,6 +185,7 @@ def render(input_pdf: Path, output_dir: Path, dpi: int = 150, ocr_lang: str = "e
         "sourceFile": input_pdf.name,
         "pageCount": page_count,
         "dpi": dpi,
+        "jpegQuality": jpeg_quality,
         "ocrLanguage": ocr_lang,
         "tools": {
             "pdfinfo": shutil.which("pdfinfo"),
@@ -203,9 +206,10 @@ def main() -> int:
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--dpi", default=150, type=int)
     parser.add_argument("--ocr-lang", default="eng")
+    parser.add_argument("--jpeg-quality", default=92, type=int, help="page JPEG quality, 60-100")
     args = parser.parse_args()
     try:
-        manifest = render(args.input_pdf, args.output_dir, args.dpi, args.ocr_lang)
+        manifest = render(args.input_pdf, args.output_dir, args.dpi, args.ocr_lang, args.jpeg_quality)
     except ToolError as exc:
         print(str(exc), file=sys.stderr)
         return 2

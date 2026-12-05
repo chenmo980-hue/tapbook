@@ -3,15 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="互动点读绘本：点词听发音、看中文词义，逐句中文对照，支持整本中英双语朗读。" />
     <meta name="theme-color" content="#8ed4fa" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>互动点读绘本</title>
-    <link rel="stylesheet" href="reader.css?v=6" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234a9ad4'/%3E%3Cpath d='M8 9.5h7.2c1 0 1.6.6 1.6 1.5v11c0-.9-.6-1.5-1.6-1.5H8zM24 9.5h-7.2c-1 0-1.6.6-1.6 1.5v11c0-.9.6-1.5 1.6-1.5H24z' fill='%23fffdf6'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="reader.css?v=13" />
     <script src="playback-utils.js?v=5" defer></script>
     <script src="hotspot-utils.js?v=1" defer></script>
     <script src="book-data-utils.js?v=1" defer></script>
-    <script src="reader.js?v=7" defer></script>
+    <script src="reader.js?v=17" defer></script>
   </head>
   <body>
     <script id="embedded-book-data" type="application/json"></script>
@@ -28,33 +30,34 @@
         <div class="title-area">
           <h1 id="book-title">互动绘本</h1>
         </div>
-        <div class="topbar-actions" aria-label="绘本设置和整本朗读">
+        <div class="topbar-actions" role="group" aria-label="绘本设置和整本朗读">
           <button class="topbar-button theme-picker-trigger" id="theme-button" type="button" aria-label="选择阅读场景，当前为故事花园" title="选择阅读场景">
             <img class="theme-current-icon" id="theme-current-icon" src="themes/icons/storybook.svg" alt="" />
             <span class="theme-current-name" id="theme-current-name">故事花园</span>
           </button>
           <span class="page-indicator" id="page-status" aria-live="polite">正在打开…</span>
+          <button class="topbar-button spread-half-button" id="spread-half" type="button" aria-label="整页显示，点按切换阅读范围" title="整页 / 左半页 / 右半页" hidden><span class="spread-half-icon" aria-hidden="true">◫</span><span class="spread-half-label">整页</span></button>
           <select class="topbar-select book-playback-mode" id="book-playback-mode" aria-label="整本朗读范围">
             <option value="en">整本英</option>
             <option value="zh">整本中</option>
             <option value="bilingual">逐页英中</option>
           </select>
-          <button class="topbar-button book-play-button" id="read-book" type="button" aria-label="按所选范围朗读整本">整本读</button>
+          <button class="topbar-button book-play-button" id="read-book" type="button" aria-label="整本读：按所选范围朗读整本">整本读</button>
           <button class="topbar-button stop-button" id="stop-playback" type="button" disabled aria-label="停止朗读">■</button>
         </div>
       </header>
 
       <main class="reader-main" id="reader-main" aria-label="绘本阅读区">
         <div class="book-stage" id="book-stage">
-          <div class="book-spread" id="book-spread" aria-label="打开的绘本">
+          <div class="book-spread" id="book-spread" role="group" aria-label="打开的绘本">
             <article class="book-page page-left" id="page-slot-left" aria-label="左侧书页">
-              <img class="page-image" id="page-image-left" alt="" draggable="false" />
-              <div class="hotspot-layer" id="hotspot-layer-left" aria-label="左页英文点读区"></div>
+              <img class="page-image" id="page-image-left" alt="" draggable="false" decoding="async" />
+              <div class="hotspot-layer" id="hotspot-layer-left" role="group" aria-label="左页英文点读区"></div>
             </article>
             <div class="book-gutter" id="book-gutter" aria-hidden="true"></div>
             <article class="book-page page-right" id="page-slot-right" aria-label="右侧书页">
-              <img class="page-image" id="page-image-right" alt="" draggable="false" />
-              <div class="hotspot-layer" id="hotspot-layer-right" aria-label="右页英文点读区"></div>
+              <img class="page-image" id="page-image-right" alt="" draggable="false" decoding="async" />
+              <div class="hotspot-layer" id="hotspot-layer-right" role="group" aria-label="右页英文点读区"></div>
             </article>
           </div>
         </div>
@@ -63,16 +66,16 @@
       <section class="reading-dock" aria-label="朗读与点读信息">
         <button class="page-turn-button" id="previous-page" type="button" aria-label="上一页" disabled>‹</button>
         <div class="dock-content">
-          <div class="dock-controls" aria-label="朗读控制">
-            <div class="sentence-controls" aria-label="逐句朗读控制">
+          <div class="dock-controls" role="group" aria-label="朗读控制">
+            <div class="sentence-controls" role="group" aria-label="逐句朗读控制">
               <button class="small-control" id="previous-sentence" type="button" aria-label="上一句">‹</button>
               <button class="play-button" id="play-sentence" type="button" aria-label="朗读当前句">▶</button>
               <button class="small-control" id="next-sentence" type="button" aria-label="下一句">›</button>
             </div>
-            <div class="page-controls" aria-label="本页朗读控制">
-              <button class="language-control" id="read-page-en" type="button" aria-label="朗读本页英语" title="朗读本页英语">本页英</button>
-              <button class="language-control" id="read-page-zh" type="button" aria-label="朗读本页中文" title="朗读本页中文">本页中</button>
-              <button class="language-control" id="read-page-bilingual" type="button" aria-label="先读本页英语，再读本页中文" title="先读本页英语，再读本页中文">本页英中</button>
+            <div class="page-controls" role="group" aria-label="本页朗读控制">
+              <button class="language-control" id="read-page-en" type="button" aria-label="本页英：朗读本页英语" title="朗读本页英语">本页英</button>
+              <button class="language-control" id="read-page-zh" type="button" aria-label="本页中：朗读本页中文" title="朗读本页中文">本页中</button>
+              <button class="language-control" id="read-page-bilingual" type="button" aria-label="本页英中：先读本页英语，再读本页中文" title="先读本页英语，再读本页中文">本页英中</button>
               <label class="rate-control" for="playback-rate"><span aria-hidden="true">🐢</span>
                 <select id="playback-rate" aria-label="朗读语速" title="朗读语速">
                   <option value="0.75">0.75×</option>
@@ -91,7 +94,7 @@
             </div>
           </div>
           <div class="dock-reading">
-            <p class="active-english" id="active-english" aria-label="当前英文句子"></p>
+            <p class="active-english" id="active-english"></p>
             <p class="active-chinese" id="active-chinese" aria-live="polite">点击英文单词，听读并查看词义</p>
             <div class="audio-progress-row">
               <div class="progress-track" aria-hidden="true"><span id="progress-fill"></span></div>

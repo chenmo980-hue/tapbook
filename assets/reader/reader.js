@@ -11,6 +11,9 @@ const THEME_ICON_MODES = new Set(['default', 'storybook', 'winter', 'vehicles', 
 const Playback = globalThis.PictureBookPlayback;
 const Hotspots = globalThis.PictureBookHotspots;
 const PLAYBACK_RATE_KEY = 'picturebook-playback-rate:v1';
+const SPREAD_HALF_KEY = 'picturebook-spread-half:v1';
+const SPREAD_HALF_LABELS = ['整页', '左半页', '右半页'];
+const SPREAD_HALF_HINT_KEY = 'picturebook-spread-half-hint:v1';
 const STORY_KINDS = new Set(['story', 'illustration']);
 const state = {
   book: null,
@@ -23,6 +26,11 @@ const state = {
   resizeObserver: null,
   touchStart: null,
   facingPages: false,
+  spreadHalf: 0,
+  spreadHalfLocked: false,
+  spreadHalfHintShown: false,
+  spreadHint: null,
+  textSide: 0,
   themeMode: 'default',
   autoTheme: 'storybook',
   hasBookTheme: false,
@@ -217,6 +225,15 @@ function savedPlaybackRate() {
   catch { return 1; }
 }
 
+function savedSpreadHalf() {
+  try {
+    const raw = localStorage.getItem(SPREAD_HALF_KEY);
+    if (raw === null) return null;
+    const value = Number(raw);
+    return value === 1 || value === 2 ? value : 0;
+  } catch { return null; }
+}
+
 function setPlaybackRate(value, persist = true) {
   state.playbackRate = Playback.normalizeRate(value);
   $('playback-rate').value = String(state.playbackRate);
@@ -249,10 +266,115 @@ function pagePair(pageIndex) {
   return [left, right];
 }
 
+function isSpreadBook() {
+  return (state.book?.presentation?.pageMode || '') === 'source-spread';
+}
+
+function spreadHalfWindow() {
+  // 0 = 整页, 1 = 左半页, 2 = 右半页
+  if (!state.spreadHalf) return [0, 1];
+  return state.spreadHalf === 1 ? [0, 0.5] : [0.5, 1];
+}
+
+function wordSideBias(page) {
+  const words = (page?.words || []).filter((word) => word.box);
+  if (!words.length) return null;
+  let left = 0;
+  for (const word of words) {
+    if (word.box.x + word.box.w / 2 < 0.5) left += 1;
+  }
+  return { left, total: words.length, share: left / words.length };
+}
+
+function bookTextSide() {
+  // 整本书的文字在哪半页：取第一张有词的正文页判断，结果缓存
+  if (state.textSide) return state.textSide;
+  for (const page of state.book?.pages || []) {
+    if (!STORY_KINDS.has(page.kind)) continue;
+    const bias = wordSideBias(page);
+    if (!bias) continue;
+    if (bias.share >= 0.75) { state.textSide = 1; return 1; }
+    if (bias.share <= 0.25) { state.textSide = 2; return 2; }
+    return 0;
+  }
+  return 0;
+}
+
+function autoSpreadHalf(page) {
+  // 窄屏默认把「文字占优」的那半页放大；封面/尾页这类纯插画页显示插画那半
+  if (!isSpreadBook()) return 0;
+  if (window.matchMedia('(min-width: 620px)').matches) return 0;
+  const bias = wordSideBias(page);
+  if (!bias) {
+    if (page?.kind === 'cover' || page?.kind === 'endpaper') {
+      const side = bookTextSide();
+      if (side === 1) return 2;
+      if (side === 2) return 1;
+    }
+    return 0;
+  }
+  if (bias.share >= 0.75) return 1;
+  if (bias.share <= 0.25) return 2;
+  return 0;
+}
+
+function resolveSpreadHalf() {
+  if (!isSpreadBook()) return;
+  if (state.spreadHalfLocked) return;
+  state.spreadHalf = autoSpreadHalf(currentPage());
+}
+
+function applySpreadHint() {
+  const status = $('playback-status');
+  if (!status || !state.spreadHint) return;
+  if (Date.now() >= state.spreadHint.until) { state.spreadHint = null; return; }
+  status.textContent = state.spreadHint.text;
+}
+
+function showSpreadHalfHint() {
+  if (!state.spreadHalf || state.spreadHalfHintShown) return;
+  try {
+    if (localStorage.getItem(SPREAD_HALF_HINT_KEY) === '1') { state.spreadHalfHintShown = true; return; }
+    localStorage.setItem(SPREAD_HALF_HINT_KEY, '1');
+  } catch { /* storage can be disabled */ }
+  state.spreadHalfHintShown = true;
+  const label = SPREAD_HALF_LABELS[state.spreadHalf] || '';
+  state.spreadHint = { text: `已放大${label} · 点 ◫ 或上下滑动可切换`, until: Date.now() + 6000 };
+  applySpreadHint();
+}
+
+function cycleSpreadHalf(direction = 1) {
+  if (!isSpreadBook()) return;
+  state.spreadHalf = (state.spreadHalf + (direction > 0 ? 1 : 2)) % 3;
+  state.spreadHalfLocked = true;
+  try { localStorage.setItem(SPREAD_HALF_KEY, String(state.spreadHalf)); } catch { /* storage can be disabled */ }
+  stopAudio();
+  updateSpreadHalfButton();
+  renderPage();
+}
+
+function updateSpreadHalfButton() {
+  const button = $('spread-half');
+  if (!button) return;
+  button.hidden = !isSpreadBook();
+  if (button.hidden) return;
+  const label = SPREAD_HALF_LABELS[state.spreadHalf] || SPREAD_HALF_LABELS[0];
+  const labelNode = button.querySelector('.spread-half-label');
+  if (labelNode) labelNode.textContent = label;
+  else button.textContent = label;
+  button.setAttribute('aria-label', `当前为${label}显示，点按切换整页、左半页、右半页`);
+  button.title = '整页 / 左半页 / 右半页';
+  button.dataset.halfMode = String(state.spreadHalf);
+}
+
 function visiblePages() {
   const mode = layoutMode();
   state.facingPages = mode === 'facing-pages';
-  if (mode === 'source-spread') return [{ page: currentPage(), slot: 0, sourceSpread: true }].filter((item) => item.page);
+  if (mode === 'source-spread') {
+    const page = currentPage();
+    if (!page) return [];
+    return [{ page, slot: 0, sourceSpread: true, half: state.spreadHalf ? state.spreadHalf - 1 : null }];
+  }
   const page = currentPage();
   if (state.facingPages && STORY_KINDS.has(page?.kind)) {
     const pair = pagePair(state.pageIndex);
@@ -263,17 +385,24 @@ function visiblePages() {
 
 function clearSlot(slot) {
   slot.frame.hidden = true;
-  slot.frame.classList.remove('is-active-page');
+  slot.frame.classList.remove('is-active-page', 'is-zoomed-half', 'is-half-right', 'is-loaded');
+  delete slot.frame.dataset.half;
   slot.image.removeAttribute('src');
   slot.image.alt = '';
   slot.image.dataset.pageIndex = '';
   slot.hotspots.replaceChildren();
 }
 
-function addHotspots(page, layer) {
+function addHotspots(page, layer, half = null) {
   layer.replaceChildren();
+  const [windowLeft, windowRight] = spreadHalfWindow();
   for (const [index, word] of (page.words || []).entries()) {
     if (!word.box) continue;
+    if (half !== null && half !== undefined) {
+      const wordLeft = word.box.x;
+      const wordRight = word.box.x + word.box.w;
+      if (wordRight <= windowLeft + 1e-6 || wordLeft >= windowRight - 1e-6) continue;
+    }
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'word-hotspot';
@@ -302,12 +431,20 @@ function updateHotspotTargets(slot) {
   const frameHeight = slot.frame.clientHeight;
   if (!frameWidth || !frameHeight) return;
   for (const button of slot.hotspots.querySelectorAll('.word-hotspot')) {
-    const box = {
+    let box = {
       x: Number(button.dataset.boxX),
       y: Number(button.dataset.boxY),
       w: Number(button.dataset.boxWidth),
       h: Number(button.dataset.boxHeight),
     };
+    if (slot.frame.dataset.half !== undefined) {
+      const [windowLeft, windowRight] = spreadHalfWindow();
+      const span = windowRight - windowLeft;
+      const left = Math.max(windowLeft, box.x);
+      const right = Math.min(windowRight, box.x + box.w);
+      if (right <= left || span <= 0) continue;
+      box = { x: (left - windowLeft) / span, w: (right - left) / span, y: box.y, h: box.h };
+    }
     const target = Hotspots.targetRect(box, frameWidth, frameHeight);
     if (!target) continue;
     button.style.left = `${target.left}px`;
@@ -356,21 +493,31 @@ function renderSlots(pages) {
   const spread = $('book-spread');
   spread.classList.toggle('is-single', pages.length === 1 && !pages[0]?.sourceSpread);
   spread.classList.toggle('is-source-spread', pages.some((item) => item.sourceSpread));
+  spread.classList.toggle('is-half', pages.some((item) => Number.isInteger(item.half)));
   $('book-gutter').hidden = pages.length < 2;
   for (const item of pages) {
     const slot = slots[item.slot];
     const page = item.page;
     slot.frame.hidden = false;
-    slot.image.onload = updateImageFit;
+    const half = Number.isInteger(item.half) ? item.half : null;
+    slot.frame.classList.toggle('is-zoomed-half', half !== null);
+    slot.frame.classList.toggle('is-half-right', half === 1);
+    if (half === null) delete slot.frame.dataset.half;
+    else slot.frame.dataset.half = String(half);
+    slot.frame.classList.remove('is-loaded');
+    slot.image.onload = () => {
+      slot.frame.classList.add('is-loaded');
+      updateImageFit();
+    };
     slot.image.onerror = () => setPlaybackStatus('这一页的原图暂时无法载入。');
     if (slot.image.dataset.pageIndex !== String(page.index)) {
       slot.image.src = page.image;
       slot.image.dataset.pageIndex = String(page.index);
     }
     slot.image.alt = page.alt || `第 ${page.index} 页原书页面`;
-    slot.frame.setAttribute('aria-label', `第 ${page.index} 页`);
+    slot.frame.setAttribute('aria-label', half === null ? `第 ${page.index} 页` : `第 ${page.index} 页${half === 0 ? '左半页' : '右半页'}`);
     slot.frame.classList.toggle('is-active-page', page.index === currentPage().index);
-    addHotspots(page, slot.hotspots);
+    addHotspots(page, slot.hotspots, half);
   }
   $('book-spread').classList.toggle('has-right-page', pages.length === 2);
   requestAnimationFrame(updateImageFit);
@@ -383,12 +530,20 @@ function updateImageFit() {
   if (bounds.width <= 0 || bounds.height <= 0) return;
   const isPair = activeSlots.length > 1;
   const gutterWidth = isPair ? Math.min(20, Math.max(12, bounds.width * 0.014)) : 0;
-  const totalWidth = activeSlots.reduce((sum, slot) => sum + slot.image.naturalWidth, 0);
-  const maxHeight = Math.max(...activeSlots.map((slot) => slot.image.naturalHeight));
+  const slotSize = (slot) => {
+    const half = slot.frame.dataset.half !== undefined;
+    return {
+      w: half ? slot.image.naturalWidth / 2 : slot.image.naturalWidth,
+      h: slot.image.naturalHeight,
+    };
+  };
+  const totalWidth = activeSlots.reduce((sum, slot) => sum + slotSize(slot).w, 0);
+  const maxHeight = Math.max(...activeSlots.map((slot) => slotSize(slot).h));
   const scale = Math.min((bounds.width - gutterWidth) / totalWidth, bounds.height / maxHeight);
   activeSlots.forEach((slot) => {
-    slot.frame.style.width = `${Math.max(1, Math.floor(slot.image.naturalWidth * scale))}px`;
-    slot.frame.style.height = `${Math.max(1, Math.floor(slot.image.naturalHeight * scale))}px`;
+    const size = slotSize(slot);
+    slot.frame.style.width = `${Math.max(1, Math.floor(size.w * scale))}px`;
+    slot.frame.style.height = `${Math.max(1, Math.floor(size.h * scale))}px`;
     updateHotspotTargets(slot);
   });
   $('book-gutter').style.width = `${gutterWidth}px`;
@@ -436,18 +591,38 @@ function updateProgressLabels(pages) {
   $('next-page').disabled = state.pageIndex >= state.book.pages.length - 1;
 }
 
+const prefetchedImages = new Set();
+
+function prefetchNeighborPages() {
+  if (!state.book) return;
+  for (const offset of [1, -1, 2]) {
+    const page = state.book.pages[state.pageIndex + offset];
+    if (!page?.image || prefetchedImages.has(page.image)) continue;
+    prefetchedImages.add(page.image);
+    const image = new Image();
+    image.decoding = 'async';
+    image.src = page.image;
+    if (typeof image.decode === 'function') image.decode().catch(() => { /* decode errors surface when the page is shown */ });
+  }
+}
+
 function renderPage() {
   const page = currentPage();
   if (!page) return;
   $('book-title').textContent = state.book.title;
+  resolveSpreadHalf();
   const pages = visiblePages();
   renderSlots(pages);
   updateProgressLabels(pages);
   $('read-book').disabled = !state.book.pages.some((item) => item.englishAudio || item.chineseAudio);
+  updateSpreadHalfButton();
   $('word-lookup').hidden = true;
   $('word-prompt').hidden = false;
   renderActiveSentence();
   $('playback-status').textContent = '';
+  applySpreadHint();
+  prefetchNeighborPages();
+  showSpreadHalfHint();
 }
 
 function navTarget(direction) {
@@ -694,6 +869,7 @@ function bindControls() {
     const dialog = $('theme-dialog');
     if (!dialog.open) dialog.showModal();
   });
+  $('spread-half').addEventListener('click', () => cycleSpreadHalf(1));
   $('close-theme-dialog').addEventListener('click', () => $('theme-dialog').close());
   $('theme-dialog').addEventListener('click', (event) => {
     if (event.target === $('theme-dialog')) $('theme-dialog').close();
@@ -714,6 +890,7 @@ function bindControls() {
     const dx = event.changedTouches[0].clientX - state.touchStart.x;
     const dy = event.changedTouches[0].clientY - state.touchStart.y;
     state.touchStart = null;
+    if (Math.abs(dy) > 80 && Math.abs(dy) > Math.abs(dx) * 1.3) { cycleSpreadHalf(dy > 0 ? 1 : -1); return; }
     if (Math.abs(dx) > 90 && Math.abs(dx) > Math.abs(dy) * 1.3) goToPage(navTarget(dx < 0 ? 1 : -1));
   }, { passive: true });
   window.addEventListener('resize', () => {
@@ -739,9 +916,18 @@ async function start() {
       protocol: window.location.protocol,
     });
     state.book = book;
+    const storedHalf = savedSpreadHalf();
+    if (storedHalf !== null) {
+      state.spreadHalf = storedHalf;
+      state.spreadHalfLocked = true;
+    }
     applyTheme(book);
     document.title = `${book.title} · 互动绘本`;
-    $('reader-shell').setAttribute('aria-label', `${book.title}互动绘本`);
+    const description = document.querySelector('meta[name="description"]');
+    if (description) {
+      description.setAttribute('content', `${book.title}：互动点读绘本，点词听发音、看中文词义，逐句中文对照，可整本中英双语朗读。`);
+    }
+    /* 容器不加 aria-label：div 无 role 时 aria-label 非法，书名由 document.title 承载 */
     renderPage();
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);

@@ -217,7 +217,7 @@ button:focus-visible { outline: 3px solid #ffad35; outline-offset: 3px; }
 .rate-control select:focus-visible { outline-offset: 0; }
 .dock-reading { min-width: 0; }
 .active-english { min-height: 27px; max-height: 2.8em; margin: 0; overflow: hidden; color: var(--ink); font-size: clamp(15px, 1.65vw, 21px); font-weight: 720; line-height: 1.4; text-overflow: ellipsis; }
-.dock-word { display: inline; margin: 0; border: 0; border-radius: 5px; padding: 1px 1px; color: inherit; background: transparent; font: inherit; cursor: pointer; }
+.dock-word { display: inline-block; min-height: 24px; margin: 0; border: 0; border-radius: 5px; padding: 2px 2px; color: inherit; background: transparent; font: inherit; line-height: 1.3; cursor: pointer; }
 .dock-word:hover, .dock-word.is-speaking { background: var(--highlight); }
 .dock-word.is-current { box-shadow: inset 0 -2px 0 var(--accent); }
 .active-chinese { min-height: 23px; max-height: 2.6em; margin: 2px 0 0; overflow: hidden; color: #61738d; font-size: clamp(13px, 1.3vw, 16px); line-height: 1.45; text-overflow: ellipsis; }
@@ -321,4 +321,62 @@ button:focus-visible { outline: 3px solid #ffad35; outline-offset: 3px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+
+/* --- 跨页书：整页 / 左半页 / 右半页 放大阅读（本地补丁） --- */
+.book-page.is-zoomed-half .page-image {
+  width: 200%;
+  max-width: none;
+  height: 100%;
+  transform: translateX(0);
+}
+.book-page.is-zoomed-half.is-half-right .page-image {
+  transform: translateX(-50%);
+}
+.spread-half-button { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; gap: 4px; }
+.spread-half-icon { font-size: 15px; line-height: 1; opacity: .85; }
+@media (max-width: 480px) {
+  .spread-half-button { padding-inline: 6px; font-size: 12px; }
+  .spread-half-button .spread-half-label { display: none; }
+}
+
+/* 跨页书整页显示时的书脊折痕（本地补丁） */
+.book-spread.is-source-spread:not(.is-half) .page-left::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(
+    90deg,
+    transparent 43%,
+    rgba(56, 43, 28, 0.06) 47%,
+    rgba(56, 43, 28, 0.16) 49.6%,
+    rgba(255, 253, 246, 0.42) 50.4%,
+    rgba(56, 43, 28, 0.1) 51.6%,
+    transparent 57%
+  );
+}
+
+/* --- 首屏骨架：页面图未解码前显示柔光占位（本地补丁） --- */
+.book-page::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(100deg, #f2eee4 18%, #fbf8f1 38%, #f2eee4 58%);
+  background-size: 280% 100%;
+  animation: skeleton-shimmer 1.5s ease-in-out infinite;
+  transition: opacity 0.28s ease;
+  pointer-events: none;
+}
+.book-page.is-loaded::before { opacity: 0; }
+.page-image { position: relative; z-index: 2; }
+.hotspot-layer { z-index: 3; }
+@keyframes skeleton-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .book-page::before { animation: none; }
 }
